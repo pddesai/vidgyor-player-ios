@@ -1,12 +1,15 @@
 // swift-interface-format-version: 1.0
-// swift-compiler-version: Apple Swift version 6.4 effective-5.10 (swiftlang-6.4.0.34.1 clang-2100.3.34.1)
+// swift-compiler-version: Apple Swift version 6.4.2 effective-5.10 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)
 // swift-module-flags: -target x86_64-apple-tvos15.0-simulator -enable-objc-interop -enable-library-evolution -language-mode 5 -O -enable-experimental-feature DebugDescriptionMacro -enable-bare-slash-regex -module-name Vidgyor
-// swift-module-flags-ignorable:  -formal-cxx-interoperability-mode=off -interface-compiler-version 6.4
+// swift-module-flags-ignorable:  -formal-cxx-interoperability-mode=off -interface-compiler-version 6.4.2
 import AVFoundation
 import AVKit
+import AudioToolbox
 import CoreGraphics
 import Foundation
 import GoogleInteractiveMediaAds
+import ImageIO
+import Metal
 import Network
 import Swift
 import UIKit
@@ -387,6 +390,10 @@ final public class VidgyorPlayer {
   public static var sdkVersion: Swift::String {
     get
   }
+  public static var startsFromSavedConfig: Swift::Bool {
+    get
+    set
+  }
   public static func setDiagnosticLogging(enabled: Swift::Bool, mirrorToSyslog: Swift::Bool = false)
   public init(accountId: Swift::String, channelId: Swift::String, config: Vidgyor::PlayerConfig, playerConfig: Vidgyor::SpPlayerConfig = SpPlayerConfig())
   final public func replay()
@@ -401,6 +408,25 @@ extension Vidgyor::VidgyorPlayer {
   @available(*, deprecated, message: "Use attach(to:) instead: create an SpPlayerView in your layout and pass it to attach(to:).")
   final public func embed(in containerViewController: UIKit::UIViewController)
   final public func dismiss()
+}
+extension Vidgyor::VidgyorPlayer {
+  public struct PrewarmOptions : Swift::OptionSet, Swift::Sendable {
+    public let rawValue: Swift::Int
+    public init(rawValue: Swift::Int)
+    public static let channelConfig: Vidgyor::VidgyorPlayer.Vidgyor::PrewarmOptions
+    public static let player: Vidgyor::VidgyorPlayer.Vidgyor::PrewarmOptions
+    public static let ads: Vidgyor::VidgyorPlayer.Vidgyor::PrewarmOptions
+    public static let standard: Vidgyor::VidgyorPlayer.Vidgyor::PrewarmOptions
+    public static let all: Vidgyor::VidgyorPlayer.Vidgyor::PrewarmOptions
+    public typealias ArrayLiteralElement = Vidgyor::VidgyorPlayer.Vidgyor::PrewarmOptions
+    public typealias Element = Vidgyor::VidgyorPlayer.Vidgyor::PrewarmOptions
+    public typealias RawValue = Swift::Int
+  }
+  public static var launchPrewarm: Vidgyor::VidgyorPlayer.Vidgyor::PrewarmOptions {
+    get
+    set
+  }
+  public static func prewarm(accountId: Swift::String, _ options: Vidgyor::VidgyorPlayer.Vidgyor::PrewarmOptions = .standard)
 }
 extension Vidgyor::DRMConfig.Vidgyor::LicenseRequestFormat : Swift::Equatable {}
 extension Vidgyor::DRMConfig.Vidgyor::LicenseRequestFormat : Swift::Hashable {}

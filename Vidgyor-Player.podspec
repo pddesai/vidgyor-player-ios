@@ -23,7 +23,7 @@
 
 Pod::Spec.new do |s|
   s.name    = 'Vidgyor-Player'
-  s.version = '1.8.3'
+  s.version = '1.8.4'
 
   s.summary = 'Video player SDK for iOS and tvOS (live, VOD, Google IMA ads). Versions after 1.8.3 are on GitHub, not the CocoaPods trunk.'
   s.description = <<-DESC

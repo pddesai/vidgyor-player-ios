@@ -1,12 +1,15 @@
 // swift-interface-format-version: 1.0
-// swift-compiler-version: Apple Swift version 6.4 effective-5.10 (swiftlang-6.4.0.34.1 clang-2100.3.34.1)
+// swift-compiler-version: Apple Swift version 6.4.2 effective-5.10 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)
 // swift-module-flags: -target arm64-apple-ios16.0-simulator -enable-objc-interop -enable-library-evolution -language-mode 5 -O -enable-experimental-feature DebugDescriptionMacro -enable-bare-slash-regex -module-name Vidgyor
-// swift-module-flags-ignorable:  -formal-cxx-interoperability-mode=off -interface-compiler-version 6.4
+// swift-module-flags-ignorable:  -formal-cxx-interoperability-mode=off -interface-compiler-version 6.4.2
 import AVFoundation
 import AVKit
+import AudioToolbox
 import CoreGraphics
 import Foundation
 import GoogleInteractiveMediaAds
+import ImageIO
+import Metal
 import Network
 import ObjectiveC
 import Swift
@@ -17,11 +20,32 @@ import _SwiftConcurrencyShims
 import os
 public enum CastReceiverType {
   case webReceiver
+  case tvApp
   public static func == (a: Vidgyor::CastReceiverType, b: Vidgyor::CastReceiverType) -> Swift::Bool
   public func hash(into hasher: inout Swift::Hasher)
   public var hashValue: Swift::Int {
     get
   }
+}
+public enum CastAdBreakType {
+  case preroll
+  case midroll
+  case postroll
+  case slate
+  case unknown
+  public static func == (a: Vidgyor::CastAdBreakType, b: Vidgyor::CastAdBreakType) -> Swift::Bool
+  public func hash(into hasher: inout Swift::Hasher)
+  public var hashValue: Swift::Int {
+    get
+  }
+}
+public struct CastAdBreakInfo : Swift::Equatable {
+  public let breakId: Swift::String
+  public let positionMs: Swift::Int64
+  public let totalAds: Swift::Int
+  public let type: Vidgyor::CastAdBreakType
+  public init(breakId: Swift::String, positionMs: Swift::Int64, totalAds: Swift::Int, type: Vidgyor::CastAdBreakType)
+  public static func == (a: Vidgyor::CastAdBreakInfo, b: Vidgyor::CastAdBreakInfo) -> Swift::Bool
 }
 public enum CastEndReason {
   case stoppedByUser
@@ -46,11 +70,37 @@ public enum CastErrorType {
     get
   }
 }
+public enum CastBlockReason {
+  case drm
+  case policy
+  case noStream
+  public static func == (a: Vidgyor::CastBlockReason, b: Vidgyor::CastBlockReason) -> Swift::Bool
+  public func hash(into hasher: inout Swift::Hasher)
+  public var hashValue: Swift::Int {
+    get
+  }
+}
+public enum CastErrorStage {
+  case config
+  case player
+  case drm
+  case ads
+  case unknown
+  public static func == (a: Vidgyor::CastErrorStage, b: Vidgyor::CastErrorStage) -> Swift::Bool
+  public func hash(into hasher: inout Swift::Hasher)
+  public var hashValue: Swift::Int {
+    get
+  }
+}
 public struct CastError : Swift::Error, Swift::CustomStringConvertible {
   public let type: Vidgyor::CastErrorType
   public let message: Swift::String
   public let isRetryable: Swift::Bool
+  public let stage: Vidgyor::CastErrorStage?
+  public let receiverCode: Swift::Int?
+  public let blockReason: Vidgyor::CastBlockReason?
   public init(type: Vidgyor::CastErrorType, message: Swift::String, isRetryable: Swift::Bool)
+  public init(type: Vidgyor::CastErrorType, message: Swift::String, isRetryable: Swift::Bool, stage: Vidgyor::CastErrorStage?, receiverCode: Swift::Int?, blockReason: Vidgyor::CastBlockReason? = nil)
   public var description: Swift::String {
     get
   }
@@ -58,6 +108,8 @@ public struct CastError : Swift::Error, Swift::CustomStringConvertible {
 public enum SpCast {
   @discardableResult
   public static func start() -> Swift::Bool
+  @discardableResult
+  public static func start(options: Vidgyor::SpCastOptions) -> Swift::Bool
   public static var isAvailable: Swift::Bool {
     get
   }
@@ -180,6 +232,11 @@ public enum PlayerConfig {
     public init(vodList: [Vidgyor::VODItem], vodPrerollAdTag: Swift::String? = nil, disableVodPrerollAdTags: Swift::Bool? = nil, delegate: any Vidgyor::VidgyorVODPlayerDelegate)
   }
 }
+public struct SpCastOptions {
+  public var receiverAppID: Swift::String?
+  public var launchCredentials: Swift::String?
+  public init(receiverAppID: Swift::String? = nil, launchCredentials: Swift::String? = nil)
+}
 public struct SpPlayerConfig {
   public var videoConfig: Vidgyor::VideoConfig
   public var overlayConfig: Vidgyor::OverlayConfig
@@ -236,6 +293,7 @@ public protocol VidgyorPlayerDelegate : AnyObject {
   func onCastAvailabilityChanged(available: Swift::Bool)
   func onCastSessionStarted(deviceName: Swift::String, receiver: Vidgyor::CastReceiverType)
   func onCastSessionEnded(reason: Vidgyor::CastEndReason)
+  func onRemoteAdBreak(started: Swift::Bool, info: Vidgyor::CastAdBreakInfo)
   func onCastError(_ error: Vidgyor::CastError)
 }
 extension Vidgyor::VidgyorPlayerDelegate {
@@ -255,6 +313,7 @@ extension Vidgyor::VidgyorPlayerDelegate {
   public func onCastAvailabilityChanged(available: Swift::Bool)
   public func onCastSessionStarted(deviceName: Swift::String, receiver: Vidgyor::CastReceiverType)
   public func onCastSessionEnded(reason: Vidgyor::CastEndReason)
+  public func onRemoteAdBreak(started: Swift::Bool, info: Vidgyor::CastAdBreakInfo)
   public func onCastError(_ error: Vidgyor::CastError)
 }
 public protocol VidgyorVODPlayerDelegate : Vidgyor::VidgyorPlayerDelegate {
@@ -453,6 +512,10 @@ final public class VidgyorPlayer {
   public static var sdkVersion: Swift::String {
     get
   }
+  public static var startsFromSavedConfig: Swift::Bool {
+    get
+    set
+  }
   public static func setDiagnosticLogging(enabled: Swift::Bool, mirrorToSyslog: Swift::Bool = false)
   public init(accountId: Swift::String, channelId: Swift::String, config: Vidgyor::PlayerConfig, playerConfig: Vidgyor::SpPlayerConfig = SpPlayerConfig())
   final public func replay()
@@ -473,12 +536,37 @@ extension Vidgyor::VidgyorPlayer {
   final public func embed(in containerViewController: UIKit::UIViewController)
   final public func dismiss()
 }
+extension Vidgyor::VidgyorPlayer {
+  public struct PrewarmOptions : Swift::OptionSet, Swift::Sendable {
+    public let rawValue: Swift::Int
+    public init(rawValue: Swift::Int)
+    public static let channelConfig: Vidgyor::VidgyorPlayer.Vidgyor::PrewarmOptions
+    public static let player: Vidgyor::VidgyorPlayer.Vidgyor::PrewarmOptions
+    public static let ads: Vidgyor::VidgyorPlayer.Vidgyor::PrewarmOptions
+    public static let standard: Vidgyor::VidgyorPlayer.Vidgyor::PrewarmOptions
+    public static let all: Vidgyor::VidgyorPlayer.Vidgyor::PrewarmOptions
+    public typealias ArrayLiteralElement = Vidgyor::VidgyorPlayer.Vidgyor::PrewarmOptions
+    public typealias Element = Vidgyor::VidgyorPlayer.Vidgyor::PrewarmOptions
+    public typealias RawValue = Swift::Int
+  }
+  public static var launchPrewarm: Vidgyor::VidgyorPlayer.Vidgyor::PrewarmOptions {
+    get
+    set
+  }
+  public static func prewarm(accountId: Swift::String, _ options: Vidgyor::VidgyorPlayer.Vidgyor::PrewarmOptions = .standard)
+}
 extension Vidgyor::CastReceiverType : Swift::Equatable {}
 extension Vidgyor::CastReceiverType : Swift::Hashable {}
+extension Vidgyor::CastAdBreakType : Swift::Equatable {}
+extension Vidgyor::CastAdBreakType : Swift::Hashable {}
 extension Vidgyor::CastEndReason : Swift::Equatable {}
 extension Vidgyor::CastEndReason : Swift::Hashable {}
 extension Vidgyor::CastErrorType : Swift::Equatable {}
 extension Vidgyor::CastErrorType : Swift::Hashable {}
+extension Vidgyor::CastBlockReason : Swift::Equatable {}
+extension Vidgyor::CastBlockReason : Swift::Hashable {}
+extension Vidgyor::CastErrorStage : Swift::Equatable {}
+extension Vidgyor::CastErrorStage : Swift::Hashable {}
 extension Vidgyor::DRMConfig.Vidgyor::LicenseRequestFormat : Swift::Equatable {}
 extension Vidgyor::DRMConfig.Vidgyor::LicenseRequestFormat : Swift::Hashable {}
 extension Vidgyor::DRMConfig.Vidgyor::LicenseRequestFormat : Swift::RawRepresentable {}
