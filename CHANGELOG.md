@@ -5,6 +5,107 @@ All notable changes to the Vidgyor SDK are documented here. This project follows
 
 ## [Unreleased]
 
+## [1.8.4] - 2026-12-04
+
+1.8.4 starts the first player faster without any change in your app, plays a slow pre-roll instead
+of dropping it, keeps the last ad frame on screen between ads and content instead of going black,
+and on Apple TV lets swipes on the remote's touch surface move the player's controls. On iPhone and
+iPad, Chromecast can now cast to a receiver of your own, set up with the Vidgyor web receiver. Read
+**Behaviour changes** before upgrading.
+
+### CocoaPods
+- The CocoaPods trunk has been read-only since 2 December 2026; 1.8.3 was its last version.
+  Install 1.8.4 with Swift Package Manager (recommended) or
+  `pod 'Vidgyor-Player', :git => 'https://github.com/pddesai/vidgyor-player-ios.git', :tag => 'v1.8.4'`.
+
+### Behaviour changes
+- **Faster first start.** The SDK keeps the last channel configuration for each account (up to
+  7 days) and starts the first player from it while it downloads the current one; if that differs,
+  a player that hasn't shown a picture yet restarts with it. At app launch it prepares the system
+  video player, refreshes the saved configuration and, if one of your app's players asked for a
+  pre-roll in the last 7 days, starts Google IMA. Nothing is downloaded at launch while the device
+  is offline or in Low Data Mode. Nothing to call.
+  A player that is already playing keeps playing when the downloaded configuration differs; a
+  playback failure on the saved copy waits up to 4 s for the download before an error is shown;
+  on iPhone, a player opened during a cast waits for the download.
+  `VidgyorPlayer.launchPrewarm = []` in `application(_:didFinishLaunchingWithOptions:)` turns the
+  launch work off; `VidgyorPlayer.launchPrewarm = [.player, .channelConfig]` keeps it but leaves
+  Google out (for apps that may contact Google only after consent);
+  `VidgyorPlayer.startsFromSavedConfig = false` always waits for the download; a channel can opt
+  out with `disable_config_cache: true`. See
+  [README section 16](https://github.com/pddesai/vidgyor-player-ios#16-faster-first-start).
+- **Pre-roll waits.** A pre-roll now plays even when it is slow, within limits counted from its
+  request: the ad server must answer within about 6 s and the ad's first frame must be on screen
+  within about 10 s; otherwise content starts as soon as it is ready. A pre-roll video that hasn't
+  arrived after about 3 s is requested once more. Time your app spends in the background isn't
+  counted, and a pre-roll that ends while the app is in the background starts content when the
+  viewer comes back.
+- **No black between ads and content.** The last ad frame stays on screen between the ads of a
+  pre-roll, after a pre-roll and around VOD ads (with a spinner if the next picture takes more
+  than about 1 s), instead of a black screen. See
+  [README section 17](https://github.com/pddesai/vidgyor-player-ios#17-pre-roll-timing-and-ad-transitions).
+- **Account ID and channel ID are required.** A player created with an empty ID (or only spaces)
+  never starts: it shows "Account ID missing", "Channel ID missing" or "Account ID and channel ID
+  missing", sends no request, and calls `didFailToLoadConfiguration(error:)`. IDs are trimmed. The
+  API's types are unchanged.
+- **DRM channels and Cast (iOS).** A DRM (FairPlay) channel can be cast only through its clear
+  `cast_url`, and DRM VOD can't be cast; the Cast button doesn't show for content that can't be
+  cast. A player that joins a cast already running with such content shows a short message and
+  calls `onCastError` with `.fallbackBlocked` and a `blockReason`.
+
+### Added
+- Chromecast with your own receiver (iOS): register a Custom Receiver in your Google Cast SDK
+  Developer Console with the Vidgyor web receiver URL we give you, publish it, and put its app ID
+  in the Info.plist key `VidgyorCastReceiverAppID` (String; the counterpart of the Android SDK's
+  `vidgyor_cast_receiver_app_id`) or in `SpCast.start(options: SpCastOptions(receiverAppID:))`,
+  which wins. Add `_<ID>._googlecast._tcp` to `NSBonjourServices`. Without an ID, casts go to
+  Google's Default Media Receiver, as in 1.8.3. `SpCast.start()` is unchanged.
+  `SpCastOptions.launchCredentials` goes with your own ID at launch.
+- `CastBlockReason` (`.drm`, `.policy`, `.noStream`), `CastErrorStage`, and `CastError.stage`,
+  `.receiverCode` and `.blockReason`, with an initializer that takes them. The texts of the Cast
+  messages can be changed with the `sp_cast_*` keys in your app's `Vidgyor.strings`.
+- `VidgyorPlayer.prewarm(accountId:_:)` with `VidgyorPlayer.PrewarmOptions`, for an account no
+  player has used yet; `VidgyorPlayer.launchPrewarm`; `VidgyorPlayer.startsFromSavedConfig`.
+- Channel configuration key `disable_config_cache`.
+- Cast analytics events `castStart`, `castEnd` and `castBlocked`, as in the Android SDK. They carry
+  a short label (and, for `castEnd`, the whole seconds the TV played), never a device name, URL or
+  app ID.
+- For the publisher's Android TV app (Cast Connect), which this version doesn't open:
+  `CastReceiverType.tvApp`, `VidgyorPlayerDelegate.onRemoteAdBreak(started:info:)`, `CastAdBreakInfo`
+  and `CastAdBreakType`. They are not reported or called by this version.
+- tvOS: a swipe on the remote's touch surface moves the controls like an arrow press. Down past the
+  last control, or Up before the first, still calls your app's `didRequestFocusMove(_:)`, as a press
+  does.
+
+### Changed
+- `playerLoadTime` and `contentLoadTime` are measured as in the Android SDK 1.2.2: both start at
+  `attach(to:)`, and `contentLoadTime` ends at the first picture (the pre-roll's first frame when
+  one plays). Time in the background, offline, on the error card or casting is left out. The
+  values are not comparable with earlier versions.
+- A player's first analytics events wait for its registration, as in the Android SDK, so all the
+  events of one session carry the same request ID.
+- `CastError.description` includes the reason, stage and receiver code when they are set.
+- The Info.plist warning in the log now names the `_<ID>._googlecast._tcp` entry of the receiver
+  ID in use.
+
+### Fixed
+- tvOS: left and right swipes did nothing, and up or down swipes asked your app to move focus at
+  once, even during an ad or on the error card.
+- tvOS: the highlight jumped back to Play/Pause shortly after playback stopped, and Select could act
+  on buttons hidden while the player was buffering. Now a button hidden by buffering stays selected
+  but unlit, and Select does nothing until it is back.
+- A content failure with the app's error card switched off left the spinner on.
+
+### Compatibility
+- Apps that cast need no change: with no receiver app ID, casts still go to Google's Default Media
+  Receiver.
+- A `switch` over `CastReceiverType` that lists every case needs `.tvApp` or a `default`.
+- The SDK now includes one Objective-C file, which asks to be told when the app has finished
+  launching. It saves a copy of the channel configuration in the Caches folder and three numbers
+  in UserDefaults. No new data leaves the device; the privacy manifest is unchanged.
+- Updating from 1.8.1 or earlier: read the 1.8.2 entry in the
+  [CHANGELOG](https://github.com/pddesai/vidgyor-player-ios/blob/main/CHANGELOG.md).
+
 ## [1.8.3] - 2026-11-20
 
 1.8.3 adds Chromecast on iPhone and iPad, and fixes a black screen on live channels whose stream
@@ -12,8 +113,8 @@ has ended. Apps that don't cast need no change: Google Cast is optional, and the
 runs without it.
 
 ### CocoaPods
-- **1.8.3 is the last version on the CocoaPods trunk.** It is published there on 20 November 2026,
-  so `pod 'Vidgyor-Player', '~> 1.8'` picks it up on `pod update`. The trunk becomes read-only on
+- **1.8.3 is the last version on the CocoaPods trunk.** It was published there on 20 November 2026,
+  so `pod 'Vidgyor-Player', '~> 1.8'` picks it up on `pod update`. The trunk became read-only on
   2 December 2026 and the trunk pod is marked deprecated. Later versions are published only in
   this repository: use Swift Package Manager (recommended) or
   `pod 'Vidgyor-Player', :git => 'https://github.com/pddesai/vidgyor-player-ios.git', :tag => 'vX.Y.Z'`.
@@ -59,7 +160,7 @@ Manager.
 ### CocoaPods
 - **1.8.2 is on the CocoaPods trunk** (1.8.3, published there on 20 November 2026, became the last
   trunk version). It was published there on 12 November 2026,
-  so `pod 'Vidgyor-Player', '~> 1.8'` picks it up on `pod update`. The trunk becomes read-only on
+  so `pod 'Vidgyor-Player', '~> 1.8'` picks it up on `pod update`. The trunk became read-only on
   2 December 2026 and the trunk pod is marked deprecated. Versions after 1.8.3 are published only in
   this repository: use Swift Package Manager (recommended) or
   `pod 'Vidgyor-Player', :git => 'https://github.com/pddesai/vidgyor-player-ios.git', :tag => 'vX.Y.Z'`.
@@ -133,10 +234,10 @@ Manager.
 ## [1.8.0] - 2026-10-27
 
 ### CocoaPods: the last trunk release
-- **1.8.x is the last Vidgyor-Player line on the CocoaPods trunk.** CocoaPods makes its trunk
+- **1.8.x is the last Vidgyor-Player line on the CocoaPods trunk.** CocoaPods made its trunk
   read-only on **2 December 2026** ([announcement](https://blog.cocoapods.org/CocoaPods-Specs-Repo/)),
   so `pod 'Vidgyor-Player', '~> 1.8'` from the trunk gets no updates after that date, and the
-  trunk pod will be marked deprecated. Every release, including all later ones, is published in
+  trunk pod was marked deprecated on 20 November 2026. Every release, including all later ones, is published in
   this repository: use Swift Package Manager (recommended) or
   `pod 'Vidgyor-Player', :git => 'https://github.com/pddesai/vidgyor-player-ios.git', :tag => 'vX.Y.Z'`.
 
@@ -205,8 +306,8 @@ This is the last release to the previous repository.
   The product and `import Vidgyor` are unchanged.
 - **CocoaPods:** install from the repository:
   `pod 'Vidgyor-Player', :git => 'https://github.com/pddesai/vidgyor-player-ios.git', :tag => 'v1.7.0'`.
-  1.7.0 is also on the CocoaPods trunk, but the trunk becomes read-only in December 2026, so
-  later releases will be published only in the repository.
+  1.7.0 is also on the CocoaPods trunk, which became read-only on 2 December 2026; releases
+  after 1.8.3 are published only in the repository.
 - Upgrading from 1.6.3 also brings everything in 1.6.5, including the bundled privacy manifest.
 
 ### Breaking
@@ -337,7 +438,7 @@ This is the last release to the previous repository.
   `watchDurationMins`.
 
 ### Changed
-- Internal playback refinements in `MediaPlaybackManager` (including player presentation-size
+- Internal playback refinements (including player presentation-size
   observation) and ad-handling tidy-ups. No public API changes.
 
 ### Notes

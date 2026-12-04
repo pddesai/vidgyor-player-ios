@@ -73,17 +73,19 @@ Only for Chromecast: add Google's package `https://github.com/googlecast/google-
 
 The SDK is also available as the binary pod **`Vidgyor-Player`**, installed straight from this repository. **Google IMA is resolved automatically** — you do not add it yourself.
 
-> **⚠️ CocoaPods trunk: 1.8.3 is the last version there.** CocoaPods is making its central
-> repository (the trunk) read-only on **2 December 2026**, after which it accepts no new versions
+> **⚠️ CocoaPods trunk: 1.8.3 was the last version there.** CocoaPods' central repository (the
+> trunk) has been read-only since **2 December 2026** and accepts no new versions
 > ([announcement](https://blog.cocoapods.org/CocoaPods-Specs-Repo/)). **1.8.3, on the trunk since
-> 20 November 2026, is the last version published there**, so `pod 'Vidgyor-Player', '~> 1.8'`
+> 20 November 2026, was the last version published there**, so `pod 'Vidgyor-Player', '~> 1.8'`
 > from the trunk gets no updates after it, and the trunk pod is marked deprecated. Every release,
-> including all later ones, is published in this repository: point your `Podfile` at this
-> repository and a release tag, as below (each release's tag is listed under **Releases**), or use
-> Swift Package Manager (recommended).
+> including 1.8.4 and all later ones, is published in this repository: install with Swift Package
+> Manager (recommended), or point your `Podfile` at this repository and a release tag, as below
+> (each release's tag is listed under **Releases**).
 >
-> 1.8.3 adds Chromecast on iPhone and iPad (section 15) and fixes a black screen on live channels
-> whose stream has ended; apps that don't cast need no change.
+> 1.8.4 starts the first player faster (section 16), plays a slow pre-roll instead of dropping it
+> (section 17), lets swipes on the Apple TV remote move the player's controls (section 4) and lets
+> iPhone and iPad apps cast to a receiver of their own (section 15). See
+> [Updating from 1.8.3](#updating-from-183).
 > Updating from 1.8.1 or earlier? 1.8.2 changed some defaults and the meaning of `false` on the ad
 > switches: read its [CHANGELOG](CHANGELOG.md) entry first, or pin `pod 'Vidgyor-Player', '1.8.1'`
 > to stay on 1.8.1 for now.
@@ -97,7 +99,7 @@ platform :ios, '16.0'      # or: platform :tvos, '15.0'
 use_frameworks!
 
 target 'YourApp' do
-  pod 'Vidgyor-Player', :git => 'https://github.com/pddesai/vidgyor-player-ios.git', :tag => 'v1.8.3'
+  pod 'Vidgyor-Player', :git => 'https://github.com/pddesai/vidgyor-player-ios.git', :tag => 'v1.8.4'
 end
 ```
 
@@ -108,12 +110,12 @@ use_frameworks!
 
 target 'YourApp-iOS' do
   platform :ios, '16.0'
-  pod 'Vidgyor-Player', :git => 'https://github.com/pddesai/vidgyor-player-ios.git', :tag => 'v1.8.3'
+  pod 'Vidgyor-Player', :git => 'https://github.com/pddesai/vidgyor-player-ios.git', :tag => 'v1.8.4'
 end
 
 target 'YourApp-tvOS' do
   platform :tvos, '15.0'
-  pod 'Vidgyor-Player', :git => 'https://github.com/pddesai/vidgyor-player-ios.git', :tag => 'v1.8.3'
+  pod 'Vidgyor-Player', :git => 'https://github.com/pddesai/vidgyor-player-ios.git', :tag => 'v1.8.4'
 end
 ```
 
@@ -160,6 +162,27 @@ import Vidgyor
 3. At runtime, `print(VidgyorPlayer.sdkVersion)` prints the installed version.
 
 
+### Updating from 1.8.3
+
+Most apps need no change: build with 1.8.4 and run.
+
+- **Casting:** apps that cast need no change. With no receiver app ID, casts still go to Google's
+  Default Media Receiver. Your own receiver is optional (section 15).
+- **A `switch` over `CastReceiverType`** that lists every case needs `.tvApp` or a `default`. This is
+  the only change that can stop an app from compiling.
+- **Launch work (new):** after your app's own launch code, the SDK now prepares the system video
+  player, refreshes the saved channel configurations and, only if a player asked for a pre-roll in the
+  last 7 days, starts Google IMA. It does this by itself. `VidgyorPlayer.launchPrewarm = []` in
+  `application(_:didFinishLaunchingWithOptions:)` turns it off, `[.player, .channelConfig]` leaves
+  Google out, and `VidgyorPlayer.startsFromSavedConfig = false` makes every player wait for its
+  download. See section 16.
+- **Account ID and channel ID** must not be empty (section 2, step 3).
+- **tvOS remote:** a swipe on the touch surface now moves the player's controls like an arrow press, and
+  `didRequestFocusMove` comes only for Up before the first control or Down past the last (section 4).
+- **Ads:** a slow pre-roll now gets up to about 6 s for the ad server's answer and 10 s for its first
+  frame, and the last ad frame stays on screen between ads and content instead of black (section 17).
+
+
 ## 🧩 Table of Contents
 
 * Global Player Instance
@@ -192,6 +215,8 @@ import Vidgyor
 * Full-Screen Playback (iOS)
 * Protected Streams (FairPlay DRM)
 * Chromecast (iPhone and iPad)
+* Faster First Start
+* Pre-roll Timing and Ad Transitions
 
 
 ## 1. Global Player Instance
@@ -259,9 +284,11 @@ vidgyorPlayer = VidgyorPlayer(
 
 | Parameter   | Type          | Description                               |
 |------------|---------------|-------------------------------------------|
-| `accountId` | `String`      | Your account identifier.                  |
-| `channelId` | `String`      | Associated channel ID.                    |
+| `accountId` | `String`      | Your Vidgyor account ID. **Required:** the player downloads its channel configuration with it. |
+| `channelId` | `String`      | The channel to play, as your account's configuration lists it. **Required.** |
 | `config`    | `PlayerConfig`| Player configuration (`.vod` or `.live`).|
+
+Spaces and line breaks around either ID are ignored. A player created with an empty ID, or one of only spaces, never starts and sends no request: once attached, it shows the "Account ID missing", "Channel ID missing" or "Account ID and channel ID missing" card (unless `ErrorConfig.enabled` is `false`) and calls `didFailToLoadConfiguration(error:)` with the card's message. **Retry** shows the card again, because the IDs are fixed when the player is created: create a new player with the right ones. The types are unchanged (`String`).
 
 > **Optional — customize the player.** The initializer also accepts a `playerConfig: SpPlayerConfig`, letting you tune video behavior (`VideoConfig`), on-screen controls (`OverlayConfig`), a channel logo (`LogoConfig`), the error screen (`ErrorConfig`) and analytics (`AnalyticsConfig`). Every option is listed in [Player Customization](#9-player-customization-spplayerconfig).
 > ```swift
@@ -332,7 +359,7 @@ extension MyViewController: VidgyorVODPlayerDelegate {
 
     // MARK: - Optional Callbacks (both platforms)
 
-    // Called when user swipes up (iOS) or presses UP on remote (tvOS)
+    // Called when the viewer swipes up or down (iOS), or, on tvOS, moves Up before the player's first control or Down past its last one
     // direction is .up or .down
     func didRequestFocusMove(_ direction: PlayerFocusDirection) {}
 
@@ -443,6 +470,8 @@ vidgyorPlayer = VidgyorPlayer(
 )
 ```
 
+`accountId` and `channelId` are required here too, with the same rules as for VOD (see [VOD, step 3](#step-3-initialize-vidgyorplayer-instance)): they are trimmed, and an empty (or only spaces) ID gives a player that never starts, shows "Account ID missing", "Channel ID missing" or "Account ID and channel ID missing", sends no request and calls `didFailToLoadConfiguration(error:)`. **Retry** shows the card again.
+
 ### Step 3: Add a Player View and Attach
 
 Exactly like VOD — create an `SpPlayerView`, add it to your layout and size it, then attach:
@@ -485,7 +514,7 @@ extension MyViewController: VidgyorLivePlayerDelegate {
 
     // MARK: - Optional Callbacks (both platforms)
 
-    // Called when user swipes up (iOS) or presses UP on remote (tvOS)
+    // Called when the viewer swipes up or down (iOS), or, on tvOS, moves Up before the player's first control or Down past its last one
     // direction is .up or .down
     func didRequestFocusMove(_ direction: PlayerFocusDirection) {}
 
@@ -556,7 +585,7 @@ The VidgyorPlayer SDK provides focus management capabilities for Apple TV apps, 
 
 ### How It Works
 
-The SDK detects when the user presses the **UP button** or performs an **UP swipe** on the Apple TV remote and notifies your app through the `didRequestFocusMove(_ direction: PlayerFocusDirection)` delegate callback. Your app can then:
+The player's controls on tvOS have a selection that moves along the control bar. It moves with the Apple TV remote's arrow buttons and with a swipe on the remote's touch surface. The SDK notifies your app through the `didRequestFocusMove(_ direction: PlayerFocusDirection)` delegate callback only where the controls end: **Up before the first control** or **Down past the last control**. Your app can then:
 
 1. Show custom UI (overlays, menus, content grids, etc.)
 2. Transfer focus from the player to your UI
@@ -569,14 +598,14 @@ The SDK detects when the user presses the **UP button** or performs an **UP swip
 
 #### Step 1: Implement the Delegate Callback
 
-When the user presses UP or swipes up on the remote, the SDK calls the `didRequestFocusMove(.up)` delegate method.
+When the viewer moves Up before the player's first control, or Down past its last one (with an arrow press or a swipe), the SDK calls the `didRequestFocusMove` delegate method with `.up` or `.down`. The callback is the same on VOD and on Live, but the player acts differently first. On VOD, Down past the last control also hides the controls and releases the player's focus, so your UI can take it. On Live, and for Up on both, the controls stay visible and focused and your app is only told: disable the player's focus (step 2) before you show your own UI.
 
 ```swift
 extension MyViewController: VidgyorVODPlayerDelegate {
     
     func didRequestFocusMove(_ direction: PlayerFocusDirection) {
         if direction == .up {
-            // User pressed UP - show your custom UI
+            // The viewer moved up out of the player - show your custom UI
             showCustomOverlay()
         }
     }
@@ -655,13 +684,17 @@ The VidgyorPlayer provides two public methods for focus control on tvOS:
 | `setPlayerFocusEnabled(_ enabled: Bool)` | Enable or disable the player's ability to receive focus. Set to `false` when showing custom UI, `true` to allow player focus. |
 | `restoreFocusToPlayer()` | Re-enables player focus and requests focus back to the player. Call this when dismissing custom UI. |
 
+#### Swipes on the remote's touch surface
+
+A swipe on the remote's touch surface moves the player's selection one step, like the matching arrow press, and your app is called (`didRequestFocusMove(_:)`) only where an arrow press would call it: Up before the first control, Down past the last. With the control bar hidden, a swipe only shows it. A swipe is ignored while an ad, the error card, the Replay screen or the settings popup is on screen (those are focusable views and tvOS moves between them itself), after `setPlayerFocusEnabled(false)`, while the app is in the background, and when it comes straight after a click or arrow press that has already acted. Nothing to set up.
+
 ---
 
 ### Use Cases & Examples
 
 #### Example 1: Showing a Horizontal Content Grid
 
-Display a horizontally scrolling collection of related videos when the user presses UP:
+Display a horizontally scrolling collection of related videos when the viewer moves Up out of the player's controls:
 
 ```swift
 final class VideoPlayerViewController: UIViewController {
@@ -800,7 +833,7 @@ extension VideoPlayerViewController: VidgyorVODPlayerDelegate {
     
     func didRequestFocusMove(_ direction: PlayerFocusDirection) {
         if direction == .up {
-            // User pressed UP or swiped up - show related content
+            // The viewer moved up out of the player's controls - show related content
             showRelatedVideos()
         }
     }
@@ -1302,16 +1335,23 @@ The block is read leniently, so a bad block can never break the channel configur
 
 Since 1.8.3 a player on iPhone or iPad can cast its content to a Chromecast, or to a TV with Chromecast built in (Google TV and Android TV, among others). The TV plays the stream itself, and the phone becomes its remote: the player shows a casting card in place of the video, its controls drive the TV, and it plays on here when the cast ends. Casting is opt-in, and Apple TV has no Chromecast.
 
+**Updating from 1.8.3:** nothing to change for casting. With no receiver app ID, casts go to Google's Default Media Receiver, as before. 1.8.4 adds an optional custom cast with a receiver of your own (15.3), and a message for content that can't be cast (15.7).
+
 ### 15.1 What the TV plays
 
-The SDK casts to Google's **Default Media Receiver**, which needs no registration with Google:
+There are two ways to cast. Both play the same content and differ in the receiver that runs on the TV:
+
+- **Default cast (no setup).** Casts go to Google's **Default Media Receiver**, which needs no registration with Google and runs on every Cast device. This is what happens when your app names no receiver.
+- **Custom cast.** Casts go to a receiver of your own: a **Custom Receiver** that you register in your own Google Cast SDK Developer Console with the Vidgyor web receiver URL that Silverpush provides, and publish. You tell the SDK its app ID (15.3).
+
+On either receiver:
 
 - **The content only, with its title.** No ads, slates, channel logo, video thumbnail or player controls are shown on the TV, and the phone plays no ads while it casts.
-- **Clear https streams:** HLS, DASH or MP4 over https, without DRM. A player whose content can't play there (DRM, plain http, a channel that blocks casting, a VOD with `sendVodUrl` off) shows no Cast button.
-- **Live:** the channel's `cast_url` when it has one (15.3), else the URL the player plays: your `LiveConfig.livetvUrl` when you set it, else the channel's stream. The TV starts at the live edge.
+- **Clear https streams:** HLS, DASH or MP4 over https, without DRM. A player whose content can't play there (DRM VOD, a FairPlay channel without a clear `cast_url`, plain http, a channel that blocks casting, a VOD with `sendVodUrl` off) shows no Cast button (15.7).
+- **Live:** the channel's `cast_url` when it has one (15.4), else the URL the player plays: your `LiveConfig.livetvUrl` when you set it, else the channel's stream. The TV starts at the live edge.
 - **VOD:** the video's URL, from the position the phone was at.
 - **Cross-origin requests:** the receiver is a web page, so the stream's servers must allow cross-origin requests: playlists, segments and keys need an `Access-Control-Allow-Origin` header (for example `*`). Without it the cast starts, but the TV doesn't play.
-- **Visible to the room:** what a cast sends to the TV (the stream URL and the title) can be read by every phone connected to that TV. Give channels whose stream URLs are signed or carry a token a clear `cast_url`.
+- **Visible to the room:** what a cast sends to the TV (the stream URL, the title, and the account, channel and video IDs) can be read by every phone connected to that TV. Give channels whose stream URLs are signed or carry a token a clear `cast_url`.
 - **Back on the phone:** when the cast ends, a VOD continues from where the TV was and live from the live edge, without a pre-roll the viewer already saw. After a lost connection the player comes back paused, as the TV may still be playing.
 
 ### 15.2 Set up your app
@@ -1335,6 +1375,8 @@ The SDK doesn't link Google Cast: it finds it at runtime in apps that add it. Ap
 </array>
 ```
 
+That is all the default cast needs. With a custom cast, also add `_<YOUR_APP_ID>._googlecast._tcp` to `NSBonjourServices`, and the key `VidgyorCastReceiverAppID` (15.3).
+
 **Step 3: start Cast once, early**, in your app delegate:
 
 ```swift
@@ -1347,7 +1389,7 @@ func application(_ application: UIApplication,
 }
 ```
 
-`SpCast.start()` returns `false`, and logs why, when Cast stays off (Google Cast missing, or older than the SDK needs).
+`SpCast.start()` returns `false`, and logs why, when Cast stays off (Google Cast missing, or older than the SDK needs). To name a receiver in code, use `SpCast.start(options:)` (15.3).
 
 **Step 4: turn Cast on**, for a channel with `"enable_cast": true` in its configuration, or for a player in code, which wins over the channel:
 
@@ -1359,7 +1401,36 @@ playerConfig.castConfig = CastConfig(enable: true)
 
 Each player whose content can be cast then shows a Cast button at the top right of its controls while a Cast device is on the network. It is hidden during the player's own ads. The phone and the TV must be on the same Wi-Fi network.
 
-### 15.3 Channel configuration
+### 15.3 Your own receiver (custom cast)
+
+Register the receiver once, as your own app, in the Google Cast SDK Developer Console:
+
+1. Open https://cast.google.com/publish and sign in. Google charges a one-time developer registration fee of US$5 (non-refundable).
+2. Choose **Add New Application**, then **Custom Receiver**. Give it a name, and as the **Receiver Application URL** the Vidgyor web receiver URL that Silverpush provides. Save, and note the **application ID** the console shows. A published receiver must be served over HTTPS; the URL Silverpush provides is.
+3. To test before you publish, register your Cast devices in the console (**Add New Device**, by serial number). An Android TV or Google TV device has more than one serial number: use its software (Cast) serial number. Google's [registration page](https://developers.google.com/cast/docs/registration) says where the TV shows it. After about 15 minutes the device shows "Ready for Testing"; restart it. Until the app is published, only registered devices can find it.
+4. When it works, **Publish** the app (the console asks for its details first). Published, every Cast device can run it.
+
+Then tell the SDK the application ID, in the app's `Info.plist` as a String:
+
+```xml
+<key>VidgyorCastReceiverAppID</key>
+<string>YOUR_APP_ID</string>
+```
+
+or in code, which wins over the `Info.plist`:
+
+```swift
+SpCast.start(options: SpCastOptions(receiverAppID: "YOUR_APP_ID"))
+```
+
+Either way, `NSBonjourServices` must list `_YOUR_APP_ID._googlecast._tcp` (15.2). A missing or empty `VidgyorCastReceiverAppID` means the default cast. When the key holds anything other than a String, the SDK logs a warning and ignores it. `SpCast.start()` without options is unchanged and reads the `Info.plist`.
+
+| `SpCastOptions` | Type | Meaning |
+|---|---|---|
+| `receiverAppID` | `String?` | The application ID of your own receiver. `nil` (the default) uses the `Info.plist` key, and without that Google's Default Media Receiver (`CC1AD845`). |
+| `launchCredentials` | `String?` | Opaque data sent to your receiver when it launches, for a launch check of your own. Sent only with your own receiver ID, never to Google's receiver, and never part of the media information other phones can read. It can be set only in code; with an `Info.plist` ID, use `SpCast.start(options: SpCastOptions(launchCredentials: "..."))`. |
+
+### 15.4 Channel configuration
 
 | Key | Meaning |
 |---|---|
@@ -1371,7 +1442,7 @@ Each player whose content can be cast then shows a Cast button at the top right 
 
 The keys are read leniently: a value of the wrong type counts as unset and never breaks the channel configuration.
 
-### 15.4 `CastConfig`
+### 15.5 `CastConfig`
 
 Per player, in `SpPlayerConfig`: `castConfig = CastConfig(…)`.
 
@@ -1382,13 +1453,13 @@ Per player, in `SpPlayerConfig`: `castConfig = CastConfig(…)`.
 | `resumeLocallyOnEnd` | `true` | When a cast ends, play on here if the TV was playing and the app is in front. `false` brings the player back paused. |
 | `sendVodUrl` | `true` | Send the VOD URL to the TV. Set `false` for VOD URLs that must stay private; that VOD then can't be cast. |
 
-### 15.5 While a player casts
+### 15.6 While a player casts
 
 - **Casting card:** the player shows the TV's state ("Playing on Living Room TV", "Paused on …", "Reconnecting to …", "Stopped on …") instead of the video. Its controls (play / pause, seek on VOD, GO LIVE on live) drive the TV, and its buttons (**Play here**, **Play on TV**, **Replay**, **Cast this**) appear when they apply. **Play here** ends the cast and plays on the phone. The phone's volume buttons set the TV's volume, and the Cast button opens Google's Cast dialog, where the viewer can also stop casting.
-- **A player opened while a cast is running** goes straight to the TV.
+- **A player opened while a cast is running** goes straight to the TV, unless its content can't be cast (15.7).
 - **`VidgyorPlayer`:** `isCasting` and `castDeviceName` tell you the state; `stopCasting()` ends the cast and brings the player back here.
 - **`SpCast`:** `SpCast.isAvailable` is `true` once Cast is set up; `SpCast.stopCasting()` ends the current cast.
-- **Events:** four optional methods on `VidgyorVODPlayerDelegate` and `VidgyorLivePlayerDelegate`, with default empty implementations:
+- **Events:** optional methods on `VidgyorVODPlayerDelegate` and `VidgyorLivePlayerDelegate`, with default empty implementations:
 
 ```swift
 func onCastAvailabilityChanged(available: Bool) {
@@ -1410,21 +1481,129 @@ func onCastError(_ error: CastError) {
 
 | Type | Values |
 |---|---|
-| `CastReceiverType` | `webReceiver` (Google's Default Media Receiver) |
+| `CastReceiverType` | `webReceiver` (the receiver that plays the content: Google's Default Media Receiver, or your own); `tvApp` (see below) |
 | `CastEndReason` | `stoppedByUser`, `stoppedOnTV`, `connectionLost`, `error`, `other` |
 | `CastErrorType` | `loadRejected`, `loadFailed`, `fallbackBlocked`, `receiverError` |
-| `CastError` | `type`, `message`, `isRetryable` |
+| `CastBlockReason` | `drm`, `policy`, `noStream` |
+| `CastErrorStage` | `config`, `player`, `drm`, `ads`, `unknown` |
+| `CastError` | `type`, `message`, `isRetryable`, and, when set, `stage`, `receiverCode`, `blockReason` |
 
-### 15.6 Troubleshooting
+**For the publisher's Android TV app.** `CastReceiverType.tvApp`, `VidgyorPlayerDelegate.onRemoteAdBreak(started:info:)`, `CastAdBreakInfo` and `CastAdBreakType` are for casting to the publisher's own Android TV app (Cast Connect), which this version doesn't open. Sessions report `.webReceiver`, and `onRemoteAdBreak` is never called. A `switch` over `CastReceiverType` that lists every case needs `.tvApp` or a `default`.
+
+**Analytics.** The SDK sends the cast events `castStart`, `castEnd` (with the whole seconds the TV played) and `castBlocked` with the player's other analytics events. They never carry a device name, URL or app ID.
+
+### 15.7 DRM and blocked casts
+
+No Cast device plays FairPlay. A DRM (FairPlay) channel can therefore be cast only through its clear `cast_url`, and a DRM VOD can't be cast. The phone's FairPlay settings are never sent to a Cast device.
+
+- **The Cast button** shows only for content the receiver can play: a clear https stream that `cast_fallback` allows. Content that can't be cast shows no button.
+- **A blocked cast** can still happen when the player joins a cast that is already running (started from another player, or from Google's Cast dialog) with content that can't be cast. Nothing is sent to the TV; the player shows a short message and plays on here, and your app gets `onCastError` with a `CastError` of type `.fallbackBlocked` and a `blockReason`: `.drm` (DRM content with no clear `cast_url`), `.policy` (`cast_fallback` keeps the channel off Cast devices, or Cast is off for it) or `.noStream` (no https stream the receiver can play).
+- **`CastError.stage`, `.receiverCode` and `.blockReason`** say what failed: `stage` and `receiverCode` for an error the receiver reported, `blockReason` for a blocked cast. They are `nil` when not set, and `CastError.description` adds them when they are.
+- **The texts** ("This video is protected and can't play on this Cast device", "This video can't be cast to this device", and the casting card's) are English by default and can be changed or translated: add the `sp_cast_*` keys to a `Vidgyor.strings` table in your app, for example `sp_cast_blocked_drm` and `sp_cast_blocked_policy` for the two messages above, `sp_cast_playing` ("Playing on %1$@"), `sp_cast_play_here`, `sp_cast_play_on_tv`, `sp_cast_replay` and `sp_cast_cast_this`. Keep the placeholders of the English text (`%@` / `%1$@` for text, `%d` / `%1$d` for numbers); a text whose placeholders don't match is ignored, with a log line.
+
+### 15.8 Troubleshooting
 
 | Symptom | Cause / fix |
 |---|---|
-| No Cast button | Check, in this order: Cast is on (`enable_cast` or `CastConfig.enable`); `SpCast.start()` ran and the log has no `[Cast] Cast off: …` line; the content can play on the receiver (https, no DRM unless `cast_url`, `cast_fallback` not `block`, VOD with `sendVodUrl` on); the `Info.plist` entries of 15.2; the phone and the TV are on the same Wi-Fi network (not a guest network, no VPN); local-network access is allowed for your app in **Settings → Privacy & Security → Local Network**. When no device is found 15 seconds after the search starts, the SDK logs one `[Cast]` line naming the likely cause. |
+| No Cast button | Check, in this order: Cast is on (`enable_cast` or `CastConfig.enable`); `SpCast.start()` ran and the log has no `[Cast] Cast off: …` line; the content can play on the receiver (https, no DRM unless `cast_url`, `cast_fallback` not `block`, VOD with `sendVodUrl` on); the `Info.plist` entries of 15.2, including `_<ID>._googlecast._tcp` for the receiver app ID in use; the phone and the TV are on the same Wi-Fi network (not a guest network, no VPN); local-network access is allowed for your app in **Settings → Privacy & Security → Local Network**. When no device is found 15 seconds after the search starts, the SDK logs one `[Cast]` line naming the likely cause. |
+| `[Cast] Info.plist lacks …` | The log names what is missing: `NSLocalNetworkUsageDescription`, or an `NSBonjourServices: _<ID>._googlecast._tcp` entry, where `<ID>` is the receiver app ID in use: `_googlecast._tcp` and `_CC1AD845._googlecast._tcp` for the default cast, and `_<YOUR_APP_ID>._googlecast._tcp` for your own receiver. Add it (15.2). |
 | `[Cast] Cast off: Google's Cast library is not in the app` | Add `GoogleCastDynamic` (15.2). |
 | `[Cast] Cast off: … older than the SDK needs` | Update Google Cast to 4.8.6 or newer. |
 | The cast starts, but the TV doesn't play | The stream's servers don't allow cross-origin requests: add `Access-Control-Allow-Origin` to the playlists, segments and keys, or give the channel a `cast_url` that has it. Also check that the stream is https and has no DRM. |
+| Your own receiver doesn't show on a test device | The device isn't registered by its software (Cast) serial number, isn't "Ready for Testing" yet (about 15 minutes, then restart it), or the app isn't published and the device isn't registered. |
 
 The SDK's Chromecast log lines use the category `Cast` (section 12).
+
+## 16. Faster First Start
+
+The first player an app opens waits for three things that a later player doesn't: the account's channel configuration, the system's video player, and, when the channel shows ads, Google's IMA SDK. Since 1.8.4 the SDK takes care of all three by itself. **There is nothing to call and nothing to add to the app.** This section says what it does, and how to turn parts of it off.
+
+### 16.1 The saved channel configuration
+
+The SDK keeps the channel configuration it last downloaded for each account: one small file per account in the app's `Caches` folder, used for up to 7 days. A player starts from that copy as soon as it is on screen, and the configuration is still downloaded every time a player opens:
+
+- **The download matches the copy:** nothing changes.
+- **The download differs and the player hasn't shown a picture yet:** it restarts with the downloaded configuration.
+- **The download differs and the player is already playing:** it keeps playing. The downloaded configuration is used if that playback fails, on Retry, and by every player opened afterwards.
+
+A playback failure on a copy the download hasn't confirmed yet isn't shown straight away: the player waits for the download for up to 4 seconds, with its loading spinner on screen. If the download brings a different configuration, the player restarts with it, with no error callback and no error card. If the download confirms the copy, fails or takes longer, the failure is reported as usual. An ad that is on screen is never cut short: the player restarts, or reports the failure, when the ad has ended.
+
+On iPhone and iPad, a player opened while a Chromecast session is connected (or reconnecting) waits for the download, as every player did before.
+
+### 16.2 What the SDK does at launch
+
+After your app's own launch code has returned, the SDK prepares ahead of time what the first player would otherwise wait for, going by what players on the device used in the last 7 days:
+
+| Prepared at launch | When |
+|---|---|
+| The system's video player | A player was opened in the last 7 days; also on the first three launches after an install. |
+| The saved channel configurations, downloaded again | A player was opened in the last 7 days. One small request per account used (two accounts at most). |
+| Google's IMA SDK | A player asked for a pre-roll in the last 7 days, and your app hasn't turned the pre-roll off for a player since. |
+
+It plays nothing, shows nothing and doesn't touch the audio session. Nothing is downloaded at launch while the device is offline or in Low Data Mode: the first player does it then, as it would without this. Where no player was opened in the last 7 days, nothing is prepared at all, except the system's video player on the first three launches after an install. An app launched in the background is prepared when it comes to the front.
+
+**Google is contacted at launch only after a player that asked for a pre-roll.** An app that never shows a pre-roll never has the SDK contact Google at launch. Apps that may contact Google only once the viewer has agreed can leave Google out.
+
+Set `VidgyorPlayer.launchPrewarm` in `application(_:didFinishLaunchingWithOptions:)`:
+
+```swift
+// Not Google's IMA SDK: for an app that may contact Google only once the viewer has agreed.
+VidgyorPlayer.launchPrewarm = [.player, .channelConfig]
+
+// Nothing at launch.
+VidgyorPlayer.launchPrewarm = []
+```
+
+### 16.3 An account no player has used yet
+
+The SDK can't know an account that no player has used on the device. An app that wants the first launch after an install prepared as well can name the account, from `application(_:didFinishLaunchingWithOptions:)` or when its channel list appears:
+
+```swift
+// The channel configuration and the system's video player.
+VidgyorPlayer.prewarm(accountId: "ACCOUNT_ID")
+
+// An app that shows ads: Google's IMA SDK as well.
+VidgyorPlayer.prewarm(accountId: "ACCOUNT_ID", .all)
+```
+
+| `VidgyorPlayer.PrewarmOptions` | Prepares |
+|---|---|
+| `.channelConfig` | Downloads the channel configuration and saves it. One small request. |
+| `.player` | Loads the system's video player. |
+| `.ads` | Starts Google's IMA SDK. It contacts Google's servers before any player exists, so use it only if the app shows ads. |
+| `.standard` (the default) | `.channelConfig` and `.player`. |
+| `.all` | Everything: `.channelConfig`, `.player` and `.ads`. |
+
+The call returns at once and can be made from any thread. Work already done isn't repeated, so calling it again is harmless. `.ads` runs only while the device is online.
+
+### 16.4 Turning the saved configuration off
+
+- **For the whole app:** `VidgyorPlayer.startsFromSavedConfig = false`, before you create a player. Every player then waits for its download. The saved copies are deleted.
+- **For one channel:** the channel configuration key `disable_config_cache: true`. That channel's configuration isn't saved.
+
+### 16.5 What is stored, and what is sent
+
+- **A copy of the channel configuration** per account, in the app's `Caches` folder.
+- **Three numbers in `UserDefaults`:** when a player was last opened, when one last asked for a pre-roll, and a count of launches.
+
+They never leave the device. No new data is sent anywhere, and the privacy manifest is unchanged.
+
+## 17. Pre-roll Timing and Ad Transitions
+
+**Nothing to configure.** This section describes how a pre-roll is timed and how the player moves between ads and content.
+
+### 17.1 A slow pre-roll
+
+Counted from the ad request:
+
+- the ad server must answer within about **6 seconds**;
+- the first ad frame must be on screen within about **10 seconds**.
+
+When a limit passes, content starts as soon as it is ready; a pre-roll is not given up before content can play. A pre-roll video that hasn't arrived after about **3 seconds** is asked for once more, if enough of the 10 seconds is left. Time the app spends in the background isn't counted, and a pre-roll that ends while the app is in the background doesn't start content until the viewer comes back.
+
+### 17.2 No black screen between ads
+
+The last ad frame stays on screen between the ads of a pre-roll, after a pre-roll, and around VOD ads, instead of a black screen. If the next picture is late, a spinner shows after about 1 second.
 
 ## 🧾 Summary
 | Player Type               | Config Type         |  Delegate                                      |

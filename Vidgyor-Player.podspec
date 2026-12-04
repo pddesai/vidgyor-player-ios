@@ -3,11 +3,11 @@
 #
 # Installed straight from this repository:
 #
-#   pod 'Vidgyor-Player', :git => 'https://github.com/pddesai/vidgyor-player-ios.git', :tag => 'v1.8.3'
+#   pod 'Vidgyor-Player', :git => 'https://github.com/pddesai/vidgyor-player-ios.git', :tag => 'v1.8.4'
 #
-# 1.7.0 and 1.8.x were also pushed to the CocoaPods trunk with this file. The trunk becomes
-# read-only on 2026-12-02 and takes no later versions, so 1.8.3 is the last trunk version, the
-# trunk pod is marked deprecated, and the summary and description below say so on
+# 1.7.0 to 1.8.3 were also pushed to the CocoaPods trunk with this file. The trunk
+# became read-only on 2026-12-02 and takes no later versions, so 1.8.3 was the last trunk
+# version, the trunk pod is marked deprecated, and the summary and description below say so on
 # cocoapods.org. Releases after 1.8.3 install only from this repository (or with SPM).
 #
 # With a :git source CocoaPods takes the files from the tagged commit itself, so the
@@ -25,22 +25,21 @@ Pod::Spec.new do |s|
   s.name    = 'Vidgyor-Player'
   s.version = '1.8.3'
 
-  s.summary = 'Video player SDK for iOS and tvOS (live, VOD, Google IMA ads). Last CocoaPods trunk release: later versions are on GitHub.'
+  s.summary = 'Video player SDK for iOS and tvOS (live, VOD, Google IMA ads). Versions after 1.8.3 are on GitHub, not the CocoaPods trunk.'
   s.description = <<-DESC
-    NOTICE: this is the last Vidgyor-Player release on the CocoaPods trunk. CocoaPods is making
-    its trunk (the central Specs repository) read-only on 2 December 2026, after which it accepts
-    no new versions (https://blog.cocoapods.org/CocoaPods-Specs-Repo/). Vidgyor-Player therefore
-    gets no further updates here. New versions are published only on GitHub,
-    https://github.com/pddesai/vidgyor-player-ios:
+    NOTICE: CocoaPods made its trunk (the central Specs repository) read-only on 2 December 2026,
+    and it accepts no new versions (https://blog.cocoapods.org/CocoaPods-Specs-Repo/). 1.8.3 was
+    the last Vidgyor-Player version on the trunk, which therefore gets no further updates. Later
+    versions are published only on GitHub, https://github.com/pddesai/vidgyor-player-ios:
     - Swift Package Manager (recommended), or
     - CocoaPods from GitHub:
       pod 'Vidgyor-Player', :git => 'https://github.com/pddesai/vidgyor-player-ios.git', :tag => 'vX.Y.Z'
 
-    1.8.3 adds Chromecast on iPhone and iPad and fixes a black screen on live channels whose
-    stream has ended; apps that don't cast need no change. Casting uses Google Cast added with
-    Swift Package Manager (GoogleCastDynamic). Updating
-    from 1.8.1 or earlier? 1.8.2 changed some defaults (VOD repeat, skip steps) and the meaning of
-    `false` on the ad switches: read the CHANGELOG first, or pin '1.8.1':
+    1.8.4 starts the first player faster, plays a slow pre-roll instead of dropping it, keeps the
+    last ad frame on screen between ads, lets Apple TV remote swipes move the player's controls,
+    and lets iPhone and iPad apps cast to a receiver of their own. Apps that cast need no change.
+    Updating from 1.8.1 or earlier? 1.8.2 changed some defaults (VOD repeat, skip steps) and the
+    meaning of `false` on the ad switches: read the CHANGELOG first, or pin '1.8.1':
     https://github.com/pddesai/vidgyor-player-ios/blob/main/CHANGELOG.md
 
     VidgyorPlayer is a binary-distributed video player SDK for iOS and tvOS. It provides
